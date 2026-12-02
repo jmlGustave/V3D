@@ -76,12 +76,13 @@ simulation_app = SimulationApp(
 import carb
 import omni.client
 import omni.graph.core as og
+import omni.timeline
 import omni.usd
 from isaacsim.core.api import World
 from isaacsim.core.utils.extensions import enable_extension
 from isaacsim.core.utils.prims import define_prim, get_prim_at_path
 from isaacsim.core.utils.stage import add_reference_to_stage
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
+from pxr import Gf, PhysicsSchemaTools, Sdf, Usd, UsdGeom, UsdPhysics
 
 try:
     from isaacsim.storage.native import get_assets_root_path
@@ -145,16 +146,34 @@ def inspect_robot_in_stage() -> tuple[str, str, list[str]]:
             robot_scope = parent_path
 
     scope_prim = stage.GetPrimAtPath(robot_scope)
+    rigid_links: list[str] = []
+    exact_base_link = ""
+    fallback_footprint = ""
+
     for prim in Usd.PrimRange(scope_prim):
         name = prim.GetName()
-        if name == "base_link" and not base_link_path:
-            base_link_path = prim.GetPath().pathString
-        elif name == "base_footprint" and not base_link_path:
-            base_link_path = prim.GetPath().pathString
+        path_str = prim.GetPath().pathString
+        if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+            rigid_links.append(path_str)
+            if name == "base_link" and not exact_base_link:
+                exact_base_link = path_str
+            elif name == "base_footprint" and not fallback_footprint:
+                fallback_footprint = path_str
+        elif name == "base_link" and not exact_base_link:
+            exact_base_link = path_str
+        elif name == "base_footprint" and not fallback_footprint:
+            fallback_footprint = path_str
+
         if prim.IsA(UsdPhysics.RevoluteJoint):
             revolute_joints.append(name)
 
-    if not base_link_path:
+    if exact_base_link:
+        base_link_path = exact_base_link
+    elif fallback_footprint:
+        base_link_path = fallback_footprint
+    elif rigid_links:
+        base_link_path = rigid_links[0]
+    else:
         base_link_path = articulation_root
 
     wheel_joints = ["wheel_left_joint", "wheel_right_joint"]
@@ -165,6 +184,74 @@ def inspect_robot_in_stage() -> tuple[str, str, list[str]]:
             wheel_joints = [left_candidates[0], right_candidates[0]]
 
     return articulation_root, base_link_path, wheel_joints
+
+
+def ensure_floor_collision_and_robot_pose(articulation_root: str) -> None:
+    """Crea un GroundPlane físico invisible a la cota exacta de SM_Floor y ajusta Z del robot."""
+    stage = omni.usd.get_context().get_stage()
+
+    # 1. Detecta la cota Z real de la malla de suelo de la fábrica (incluso si es InstanceProxy)
+    floor_z = 0.0
+    bbox_cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_])
+    for prim in Usd.PrimRange(stage.GetPseudoRoot(), Usd.TraverseInstanceProxies()):
+        if prim.IsA(UsdGeom.Mesh) and "floor" in prim.GetName().lower():
+            world_bound = bbox_cache.ComputeWorldBound(prim).ComputeAlignedRange()
+            if not world_bound.IsEmpty():
+                floor_z = float(world_bound.GetMax()[2])
+                break
+
+    # 2. Crea el GroundPlane nativo de PhysX en Z = floor_z y hazlo invisible para ver la textura real
+    collider_path = "/World/FloorCollider"
+    if stage.GetPrimAtPath(collider_path).IsValid():
+        stage.RemovePrim(collider_path)
+    PhysicsSchemaTools.addGroundPlane(
+        stage,
+        collider_path,
+        "Z",
+        5000.0,
+        Gf.Vec3f(0.0, 0.0, floor_z),
+        Gf.Vec3f(1.0, 1.0, 1.0),
+    )
+    UsdGeom.Imageable(stage.GetPrimAtPath(collider_path)).MakeInvisible()
+
+    # 3. Asegura que el robot nazca justo encima de floor_z (+2 cm de margen)
+    art_prim = stage.GetPrimAtPath(articulation_root)
+    target_xform_prim = art_prim
+    while (
+        target_xform_prim.GetParent()
+        and target_xform_prim.GetParent().GetPath().pathString not in ("/", "/World")
+    ):
+        target_xform_prim = target_xform_prim.GetParent()
+
+    xformable = UsdGeom.Xformable(target_xform_prim)
+    world_mtx = xformable.ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+    pos = world_mtx.ExtractTranslation()
+    min_robot_z = floor_z + 0.02
+    if pos[2] < min_robot_z:
+        translate_attr = target_xform_prim.GetAttribute("xformOp:translate")
+        if translate_attr and translate_attr.IsValid() and translate_attr.Get() is not None:
+            cur = translate_attr.Get()
+            translate_attr.Set(type(cur)(cur[0], cur[1], min_robot_z))
+        else:
+            xformable.AddTranslateOp().Set(Gf.Vec3d(pos[0], pos[1], min_robot_z))
+
+    print(
+        f"[TFG] Suelo físico creado en Z={floor_z:.4f} m ({collider_path}); "
+        f"robot ajustado sobre Z>={min_robot_z:.4f} m.",
+        flush=True,
+    )
+
+    # 4. Asegura que los motores de rueda trabajen en control de velocidad (stiffness=0, damping>0)
+    for prim in Usd.PrimRange(art_prim.GetParent() if art_prim.GetParent() else art_prim):
+        if prim.IsA(UsdPhysics.RevoluteJoint) and "wheel" in prim.GetName().lower():
+            drive = UsdPhysics.DriveAPI.Get(prim, "angular")
+            if not drive:
+                drive = UsdPhysics.DriveAPI.Apply(prim, "angular")
+            drive.CreateStiffnessAttr().Set(0.0)
+            damping_attr = drive.GetDampingAttr()
+            cur_damping = damping_attr.Get() if damping_attr and damping_attr.IsValid() else 0.0
+            if cur_damping is None or cur_damping <= 0.0:
+                drive.CreateDampingAttr().Set(10.0)
 
 
 def create_stereo_camera(prim_path: str, translation_xyz: tuple[float, float, float]) -> None:
@@ -235,7 +322,7 @@ def build_ros2_action_graph(
             ],
             keys.SET_VALUES: [
                 ("ROS2Context.inputs:domain_id", domain_id),
-                ("ComputeOdom.inputs:chassisPrim", [Sdf.Path(articulation_root_path)]),
+                ("ComputeOdom.inputs:chassisPrim", [Sdf.Path(chassis_prim_path)]),
                 ("PublishGtOdom.inputs:topicName", "/ground_truth/odom"),
                 ("PublishGtOdom.inputs:odomFrameId", "odom"),
                 ("PublishGtOdom.inputs:chassisFrameId", "base_link"),
@@ -408,6 +495,8 @@ def main() -> None:
         flush=True,
     )
 
+    ensure_floor_collision_and_robot_pose(art_root)
+
     half_b = ARGS.baseline / 2.0
     left_cam_path = f"{chassis_prim}/camera_left_link"
     right_cam_path = f"{chassis_prim}/camera_right_link"
@@ -423,7 +512,11 @@ def main() -> None:
         domain_id=ARGS.domain_id,
     )
 
+    timeline = omni.timeline.get_timeline_interface()
+    timeline.play()
     world.reset()
+    if not timeline.is_playing():
+        timeline.play()
     print(
         f"[TFG] Simulación en marcha (escena={'entorno_1.usd' if used_local_scene else 'Nucleus'}, "
         f"headless={ARGS.headless}, baseline={ARGS.baseline:.3f} m, ROS_DOMAIN_ID={ARGS.domain_id}).",

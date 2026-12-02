@@ -12,9 +12,13 @@ services:
       - ACCEPT_EULA=Y
       - NVIDIA_DRIVER_CAPABILITIES=all
       - ROS_DOMAIN_ID=42
+      - RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+      - FASTRTPS_DEFAULT_PROFILES_FILE=/root/.ros/fastdds_udp.xml
+      - FASTDDS_DEFAULT_PROFILES_FILE=/root/.ros/fastdds_udp.xml
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix
       - ./escenarios_isaac:/isaac-workspace
+      - ./fastdds_udp.xml:/root/.ros/fastdds_udp.xml:ro
     deploy:
       resources:
         reservations:
@@ -32,7 +36,11 @@ services:
     environment:
       - DISPLAY=${DISPLAY}
       - ROS_DOMAIN_ID=42
+      - RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+      - FASTRTPS_DEFAULT_PROFILES_FILE=/root/.ros/fastdds_udp.xml
+      - FASTDDS_DEFAULT_PROFILES_FILE=/root/.ros/fastdds_udp.xml
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix
       - ./workspace_ros2:/colcon_ws
+      - ./fastdds_udp.xml:/root/.ros/fastdds_udp.xml:ro
     command: /bin/bash -c "source /opt/ros/humble/setup.bash && tail -f /dev/null"
