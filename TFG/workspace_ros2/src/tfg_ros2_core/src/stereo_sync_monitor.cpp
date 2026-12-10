@@ -33,6 +33,7 @@ constexpr double kBoundaryEps = 1e-6;
 /**
  * @brief Nodo monitor para verificar sincronización, resolución y baseline del par estéreo.
  */
+//Constructor
 class StereoSyncMonitor : public rclcpp::Node
 {
 public:

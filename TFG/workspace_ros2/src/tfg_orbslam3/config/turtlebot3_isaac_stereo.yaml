@@ -1,0 +1,45 @@
+%YAML:1.0
+
+File.version: "1.0"
+Camera.type: "PinHole"
+
+# Intrínsecos de cámara rectificada 
+Camera1.fx: 1466.0
+Camera1.fy: 1466.0
+Camera1.cx: 640.0
+Camera1.cy: 360.0
+
+# Cámara estenopeica ideal en simulación -> distorsión nula 
+Camera1.k1: 0.0 
+Camera1.k2: 0.0 
+Camera1.p1: 0.0 
+Camera1.p2: 0.0 
+
+# --- Resolución y tasa (estos 4 sí van como enteros sin decimales) ---
+Camera.width: 1280 
+Camera.height: 720 
+Camera.fps: 30 
+Camera.RGB: 1   # 1 porque Isaac Sim publica en orden RGB8 (no BGR)
+
+# --- Geometría estéreo ---
+Stereo.ThDepth: 40.0   # Umbral (40 veces el baseline ~ 3.2 m) entre puntos cercanos y lejanos
+Stereo.b: 0.08 
+
+# --- Extractor ORB ---
+ORBextractor.nFeatures: 1200
+ORBextractor.scaleFactor: 1.2
+ORBextractor.nLevels: 8
+ORBextractor.iniThFAST: 20
+ORBextractor.minThFAST: 7
+
+# Parámetros del visor Pangolin (aunque lo desactivemos en headless, Settings.cc los lee)
+Viewer.KeyFrameSize: 0.05
+Viewer.KeyFrameLineWidth: 1.0
+Viewer.GraphLineWidth: 0.9
+Viewer.PointSize: 2.0
+Viewer.CameraSize: 0.08
+Viewer.CameraLineWidth: 3.0
+Viewer.ViewpointX: 0.0
+Viewer.ViewpointY: -0.7
+Viewer.ViewpointZ: -1.8
+Viewer.ViewpointF: 500.0

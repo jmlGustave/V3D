@@ -1,0 +1,6 @@
+workspace_ros2/
+escenarios_isaac/
+memoria/
+docs/
+bags/
+.agent/

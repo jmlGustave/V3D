@@ -29,7 +29,10 @@ services:
 
   
   ros2_workspace:
-    image: osrf/ros:humble-desktop
+    build:
+      context: .
+      dockerfile: Dockerfile.ros2
+    image: tfg/ros2-humble-slam:latest
     container_name: tfg_ros2_core
     network_mode: "host"
     privileged: true
@@ -44,3 +47,33 @@ services:
       - ./workspace_ros2:/colcon_ws
       - ./fastdds_udp.xml:/root/.ros/fastdds_udp.xml:ro
     command: /bin/bash -c "source /opt/ros/humble/setup.bash && tail -f /dev/null"
+
+
+  cuvslam:
+    build:
+      context: .
+      dockerfile: Dockerfile.cuvslam
+    image: tfg/ros2-jazzy-cuvslam:latest
+    container_name: tfg_cuvslam
+    network_mode: "host"
+    environment:
+      # TODO: Pon NVIDIA_DRIVER_CAPABILITIES=all, ROS_DOMAIN_ID=42,
+      #       RMW_IMPLEMENTATION=rmw_fastrtps_cpp y las dos variables
+      #       FASTRTPS_DEFAULT_PROFILES_FILE y FASTDDS_DEFAULT_PROFILES_FILE
+      #       apuntando a /root/.ros/fastdds_udp.xml (igual que en isaac_sim)
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - ROS_DOMAIN_ID=42
+      - RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+      - FASTRTPS_DEFAULT_PROFILES_FILE=/root/.ros/fastdds_udp.xml
+      - FASTDDS_DEFAULT_PROFILES_FILE=/root/.ros/fastdds_udp.xml
+    volumes:
+      - ./fastdds_udp.xml:/root/.ros/fastdds_udp.xml:ro
+      - ./workspace_ros2/cuvslam_launch:/cuvslam_ws/launch
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu, compute, utility]
+    command: /bin/bash -c "source /opt/ros/jazzy/setup.bash && tail -f /dev/null"

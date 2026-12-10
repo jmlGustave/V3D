@@ -19,6 +19,8 @@ OUTPUT_PATH="${BAG_DIR%/}/tfg_run_$(date +%Y%m%d_%H%M%S)"
 echo "Grabando rosbag2 en: ${OUTPUT_PATH}"
 
 exec ros2 bag record \
+    -s mcap \
+    --storage-preset-profile zstd_fast \
     -o "${OUTPUT_PATH}" \
     /clock \
     /camera/left/image_raw \

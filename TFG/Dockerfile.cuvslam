@@ -1,0 +1,37 @@
+# TODO 1: Imagen base oficial de ROS 2 Jazzy sobre Ubuntu 24.04
+#         Usa: FROM osrf/ros:jazzy-ros-base
+FROM ros:jazzy-ros-base
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# TODO 2: Instala dependencias mínimas para añadir repositorios HTTPS/GPG y RMW FastDDS:
+#         curl, gnupg, lsb-release, ca-certificates, ros-jazzy-rmw-fastrtps-cpp
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl gnupg lsb-release ca-certificates ros-jazzy-rmw-fastrtps-cpp \
+    && rm -rf /var/lib/apt/lists/*
+
+# TODO 3: Añade la clave GPG y el repositorio APT oficial de NVIDIA Isaac ROS 4 (noble):
+#   - Clave: https://isaac.download.nvidia.com/isaac-ros/repos.key
+#            -> gpg --dearmor -o /usr/share/keyrings/nvidia-isaac-ros.gpg
+#   - Lista: deb [signed-by=/usr/share/keyrings/nvidia-isaac-ros.gpg] https://isaac.download.nvidia.com/isaac-ros/release-4 noble main
+#            -> /etc/apt/sources.list.d/nvidia-isaac-ros.list
+RUN curl -fsSL https://isaac.download.nvidia.com/isaac-ros/repos.key | gpg --dearmor -o /usr/share/keyrings/nvidia-isaac-ros.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/nvidia-isaac-ros.gpg] https://isaac.download.nvidia.com/isaac-ros/release-4 noble main" > /etc/apt/sources.list.d/nvidia-isaac-ros.list
+
+# Repositorios oficiales de CUDA (Ubuntu 24.04) y VPI 4 (x86_64) para cuda-toolkit-13-2 y libnvvpi4
+RUN curl -fsSL https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb -o /tmp/cuda-keyring.deb && \
+    dpkg -i /tmp/cuda-keyring.deb && rm -f /tmp/cuda-keyring.deb && \
+    curl -fsSL https://repo.download.nvidia.com/jetson/jetson-ota-public.asc | gpg --dearmor -o /usr/share/keyrings/nvidia-jetson-ota-public.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/nvidia-jetson-ota-public.gpg] https://repo.download.nvidia.com/jetson/x86_64/noble r39.2 main" > /etc/apt/sources.list.d/nvidia-vpi.list
+
+
+# TODO 4: Instala el paquete binario de cuVSLAM y el lanzador de componentes ROS 2:
+#         ros-jazzy-isaac-ros-visual-slam y ros-jazzy-rclcpp-components
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ros-jazzy-isaac-ros-visual-slam ros-jazzy-rclcpp-components \
+    && rm -rf /var/lib/apt/lists/*
+
+# Cargar ROS 2 Jazzy automáticamente al abrir una terminal
+RUN echo "source /opt/ros/jazzy/setup.bash" >> /root/.bashrc
+
+WORKDIR /cuvslam_ws

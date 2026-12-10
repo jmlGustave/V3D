@@ -1,0 +1,67 @@
+FROM osrf/ros:humble-desktop
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Dependencias de compilación ROS 2, MCAP, y librerías C++ de ORB-SLAM3
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    cmake \
+    git \
+    pkg-config \
+    python3-pip \
+    python3-colcon-common-extensions \
+    ros-humble-teleop-twist-keyboard \
+    ros-humble-cv-bridge \
+    ros-humble-image-transport \
+    ros-humble-tf2-ros \
+    ros-humble-tf2-geometry-msgs \
+    ros-humble-rosbag2-storage-mcap \
+    libeigen3-dev \
+    libopencv-dev \
+    libglew-dev \
+    libssl-dev \
+    libboost-serialization-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Herramienta evo para métricas ATE / RPE en formato TUM
+RUN pip3 install --no-cache-dir "numpy<2" evo
+
+# 1. Compilar Pangolin v0.6 (visor 3D de ORB-SLAM3, sin el driver FFmpeg antiguo)
+# 1. Compilar Pangolin v0.6 (visor 3D de ORB-SLAM3, sin FFmpeg antiguo ni bindings Python)
+RUN git clone --depth 1 -b v0.6 https://github.com/stevenlovegrove/Pangolin.git /tmp/Pangolin && \
+    sed -i '1i #include <limits>' /tmp/Pangolin/include/pangolin/gl/colour.h && \
+    cmake -S /tmp/Pangolin -B /tmp/Pangolin/build \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_PANGOLIN_FFMPEG=OFF \
+    -DBUILD_PANGOLIN_PYTHON=OFF \
+    -DBUILD_EXAMPLES=OFF \
+    -DBUILD_TOOLS=OFF && \
+    cmake --build /tmp/Pangolin/build -j8 && \
+    cmake --install /tmp/Pangolin/build && \
+    ldconfig && \
+    rm -rf /tmp/Pangolin
+
+# 2. Descargar, parchear a C++17 y compilar la librería base libORB_SLAM3.so
+RUN git clone --depth 1 https://github.com/UZ-SLAMLab/ORB_SLAM3.git /opt/ORB_SLAM3 && \
+    cd /opt/ORB_SLAM3 && \
+    sed -i 's/++11/++17/g' CMakeLists.txt Thirdparty/DBoW2/CMakeLists.txt Thirdparty/g2o/CMakeLists.txt Thirdparty/Sophus/CMakeLists.txt && \
+    sed -i 's/const KeyFrame\*/KeyFrame \*const/g' include/LoopClosing.h && \
+    sed -i 's/bool mnFullBAIdx;/unsigned int mnFullBAIdx;/g' include/LoopClosing.h && \
+    sed -i 's/-march=native//g' CMakeLists.txt Thirdparty/DBoW2/CMakeLists.txt Thirdparty/g2o/CMakeLists.txt && \
+    cmake -S Thirdparty/DBoW2 -B Thirdparty/DBoW2/build -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build Thirdparty/DBoW2/build -j8 && \
+    cmake -S Thirdparty/g2o -B Thirdparty/g2o/build -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build Thirdparty/g2o/build -j8 && \
+    cmake -S Thirdparty/Sophus -B Thirdparty/Sophus/build -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build Thirdparty/Sophus/build -j8 && \
+    cd /opt/ORB_SLAM3/Vocabulary && tar -xf ORBvoc.txt.tar.gz && rm -f ORBvoc.txt.tar.gz && \
+    cmake -S /opt/ORB_SLAM3 -B /opt/ORB_SLAM3/build -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build /opt/ORB_SLAM3/build --target ORB_SLAM3 -j8 && \
+    printf "/opt/ORB_SLAM3/lib\n/opt/ORB_SLAM3/Thirdparty/DBoW2/lib\n/opt/ORB_SLAM3/Thirdparty/g2o/lib\n" > /etc/ld.so.conf.d/orbslam3.conf && \
+    ldconfig
+
+# Cargar ROS 2 Humble y nuestro workspace automáticamente en cada terminal
+RUN echo "source /opt/ros/humble/setup.bash" >> /root/.bashrc && \
+    echo "[ -f /colcon_ws/install/setup.bash ] && source /colcon_ws/install/setup.bash" >> /root/.bashrc
+
+WORKDIR /colcon_ws

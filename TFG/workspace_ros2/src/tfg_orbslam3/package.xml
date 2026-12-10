@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <!-- Metadatos del paquete -->
+    <name>tfg_orbslam3</name>
+    <version>0.1.0</version>
+    <description>ORB-SLAM3 con interfaz ROS 2 para imágenes RGB-D y odometría visual</description>
+    <maintainer email="GustaveLumiere@proton.me">tfg_slam</maintainer>
+    <license>Apache-2.0</license>
+    <!--  Dependencia de construcci´n-->
+    <buildtool_depend>ament_cmake</buildtool_depend>
+    <!--  8 paquetes de ROS 2 que usará nuestro nodo C++ -->
+    <depend>rclcpp</depend>
+    <depend>sensor_msgs</depend>
+    <depend>nav_msgs</depend>
+    <depend>geometry_msgs</depend>
+    <depend>message_filters</depend>
+    <depend>cv_bridge</depend>
+    <depend>tf2</depend>
+    <depend>tf2_ros</depend>
+  <!-- Lanzamientos -->
+    <exec_depend>launch</exec_depend>
+    <exec_depend>launch_ros</exec_depend>
+    <exec_depend>ament_index_python</exec_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
